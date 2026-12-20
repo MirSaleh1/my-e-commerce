@@ -9,6 +9,8 @@ import com.ecommerce.productservice.model.CategoryResponse;
 import com.ecommerce.productservice.repository.CategoryRepository;
 import com.ecommerce.productservice.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,6 +26,7 @@ public class CategoryService {
     private final CategoryMapper categoryMapper;
 
     @Transactional
+    @CacheEvict(value = "categories",allEntries = true)
     public CategoryResponse addCategory(CategoryRequest request) {
         String name = request.name().trim();
         if (categoryRepository.existsByName(name)) {
@@ -38,6 +41,7 @@ public class CategoryService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "categories",key = "'all'")
     public List<CategoryResponse> getAllCategories() {
         return categoryRepository.findAll()
                 .stream()
@@ -46,6 +50,7 @@ public class CategoryService {
     }
 
     @Transactional
+    @CacheEvict(value = "categories",allEntries = true)
     public CategoryResponse updateCategory(UUID id, CategoryRequest request) {
         Category category = categoryRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(ExceptionConstants.CATEGORY_NOT_FOUND));
@@ -62,6 +67,7 @@ public class CategoryService {
     }
 
     @Transactional
+    @CacheEvict(value = "categories",allEntries = true)
     public void deleteCategory(UUID id) {
         if (!categoryRepository.existsById(id)) {
             throw new BusinessException(ExceptionConstants.CATEGORY_NOT_FOUND);

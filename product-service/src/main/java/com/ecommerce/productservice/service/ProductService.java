@@ -15,6 +15,9 @@ import com.ecommerce.productservice.model.ProductsFilterResponse;
 import com.ecommerce.productservice.repository.CategoryRepository;
 import com.ecommerce.productservice.repository.ProductRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.CachePut;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
@@ -46,6 +49,7 @@ public class ProductService {
     }
 
     @Transactional
+    @CachePut(value = "products",key = "#id")
     public ProductResponse updateProduct(UUID id, ProductRequest request) {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(ExceptionConstants.PRODUCT_NOT_FOUND));
@@ -56,6 +60,7 @@ public class ProductService {
     }
 
     @Transactional
+    @CacheEvict(value = "products",key = "#id")
     public void deleteProduct(UUID id) {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(ExceptionConstants.PRODUCT_NOT_FOUND));
@@ -78,6 +83,7 @@ public class ProductService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(value = "products",key = "#id")
     public ProductResponse getProductById(UUID id) {
         Product product = productRepository.findById(id)
                 .orElseThrow(() -> new BusinessException(ExceptionConstants.PRODUCT_NOT_FOUND));
@@ -85,6 +91,7 @@ public class ProductService {
     }
 
     @Transactional
+    @CachePut(value = "products",key = "#id")
     public ProductResponse reduceStock(UUID id, int quantity) {
         if (quantity <= 0) {
             throw new BusinessException(ExceptionConstants.INVALID_QUANTITY);
@@ -101,6 +108,7 @@ public class ProductService {
     }
 
     @Transactional
+    @CachePut(value = "products",key = "#id")
     public ProductResponse increaseStock(UUID id, int quantity) {
         if (quantity <= 0) {
             throw new BusinessException(ExceptionConstants.INVALID_QUANTITY);
@@ -113,11 +121,13 @@ public class ProductService {
     }
 
     @Transactional
+    @CacheEvict(value = "products",key = "#id")
     public void deleteProductImage(UUID id, String imageUrl) {
         deleteProductMedia(id, imageUrl, Product::getImageUrls, "This product has no images", "Image not found for this product");
     }
 
     @Transactional
+    @CacheEvict(value = "products",key = "#id")
     public void deleteProductVideo(UUID id, String videoUrl) {
         deleteProductMedia(id, videoUrl, Product::getVideoUrls, "This product has no videos", "Video not found for this product");
     }
