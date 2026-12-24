@@ -25,10 +25,11 @@ public class OrderController {
     public ResponseEntity<OrderResponse> createOrder(
             @Valid @RequestBody OrderRequest request,
             @RequestHeader("X-User-Id") UUID userId,
-            @RequestHeader("X-User-Email") String customerEmail
+            @RequestHeader("X-User-Email") String customerEmail,
+            @RequestHeader(name = "Idempotency-Key",required = false) String idempotencyKey
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(orderService.createOrder(request, userId, customerEmail));
+                .body(orderService.createOrder(request, userId, customerEmail,idempotencyKey));
     }
 
     @GetMapping

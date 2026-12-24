@@ -14,10 +14,12 @@ import com.ecommerce.orderservice.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.util.UUID;
 
 @Service
@@ -29,25 +31,20 @@ public class OrderService {
     private final OrderMapper orderMapper;
     private final OrdersFilterMapper ordersFilterMapper;
     private final OrderEventProducer eventProducer;
+    private final StringRedisTemplate redisTemplate;
 
     @Transactional
-    public OrderResponse createOrder(OrderRequest request, UUID userId, String email) {
-        Order order = orderMapper.toOrder(request, userId, email);
+    public OrderResponse createOrder(OrderRequest request, UUID userId, String email, String idempotencyKey) {
+        String redisKey = acquireIdempotencyLock(userId,idempotencyKey);
 
-        BigDecimal totalPrice = BigDecimal.ZERO;
-
-        for (OrderItemRequest itemReq : request.items()) {
-            ProductClientResponse product = productClient
-                    .reduceStock(itemReq.productId(), itemReq.quantity());
-            OrderItem orderItem = orderMapper.toOrderItem(itemReq, product);
-            order.addItem(orderItem);
-            BigDecimal lineTotal = product.price().multiply(BigDecimal.valueOf(itemReq.quantity()));
-            totalPrice = totalPrice.add(lineTotal);
+        try {
+            OrderResponse response = processOrderCreation(request, userId, email);
+            completeIdempotencyLock(redisKey, response.orderNumber());
+            return response;
+        } catch (Exception e) {
+            releaseIdempotencyLock(redisKey);
+            throw e;
         }
-        order.setTotalPrice(totalPrice);
-        Order savedOrder = orderRepository.save(order);
-        eventProducer.publishOrderEvent("order-created",savedOrder);
-        return orderMapper.toResponse(savedOrder);
     }
 
     @Transactional(readOnly = true)
@@ -85,7 +82,48 @@ public class OrderService {
 
         order.setStatus(OrderStatus.CANCELLED);
         Order saved = orderRepository.save(order);
-        eventProducer.publishOrderEvent("order-cancelled",saved);
+        eventProducer.publishOrderEvent("order-cancelled", saved);
         return orderMapper.toResponse(saved);
+    }
+
+    private OrderResponse processOrderCreation(OrderRequest request, UUID userId, String email){
+        Order order = orderMapper.toOrder(request, userId, email);
+
+        BigDecimal totalPrice = BigDecimal.ZERO;
+
+        for (OrderItemRequest itemReq : request.items()) {
+            ProductClientResponse product = productClient
+                    .reduceStock(itemReq.productId(), itemReq.quantity());
+            OrderItem orderItem = orderMapper.toOrderItem(itemReq, product);
+            order.addItem(orderItem);
+            BigDecimal lineTotal = product.price().multiply(BigDecimal.valueOf(itemReq.quantity()));
+            totalPrice = totalPrice.add(lineTotal);
+        }
+        order.setTotalPrice(totalPrice);
+        Order savedOrder = orderRepository.save(order);
+        eventProducer.publishOrderEvent("order-created", savedOrder);
+        return orderMapper.toResponse(savedOrder);
+    }
+
+    private String acquireIdempotencyLock(UUID userId, String idempotencyKey) {
+        String redisKey = null;
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            redisKey = "idempotency:order:" + userId +":" + idempotencyKey;
+            Boolean acquire = redisTemplate.opsForValue()
+                    .setIfAbsent(redisKey, "PROCESSING", Duration.ofMinutes(10));
+            if (!Boolean.TRUE.equals(acquire))
+                throw new BusinessException(ExceptionConstants.DUPLICATE_ORDER_REQUEST);
+        }
+        return redisKey;
+    }
+    private void completeIdempotencyLock(String redisKey,String orderNumber){
+        if (redisKey != null) {
+            redisTemplate.opsForValue().set(redisKey,orderNumber, Duration.ofHours(24));
+        }
+    }
+    private void releaseIdempotencyLock(String redisKey){
+        if (redisKey != null) {
+            redisTemplate.delete(redisKey);
+        }
     }
 }
