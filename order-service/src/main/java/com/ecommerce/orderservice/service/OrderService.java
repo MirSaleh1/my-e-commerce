@@ -6,7 +6,6 @@ import com.ecommerce.orderservice.entity.Order;
 import com.ecommerce.orderservice.entity.OrderItem;
 import com.ecommerce.orderservice.exception.BusinessException;
 import com.ecommerce.orderservice.exception.ExceptionConstants;
-import com.ecommerce.orderservice.kafka.OrderEventProducer;
 import com.ecommerce.orderservice.mapper.OrderMapper;
 import com.ecommerce.orderservice.mapper.OrdersFilterMapper;
 import com.ecommerce.orderservice.model.*;
@@ -32,8 +31,8 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final OrderMapper orderMapper;
     private final OrdersFilterMapper ordersFilterMapper;
-    private final OrderEventProducer eventProducer;
     private final StringRedisTemplate redisTemplate;
+    private final OutboxService outboxService;
 
     @Transactional
     public OrderResponse createOrder(OrderRequest request, UUID userId, String email, String idempotencyKey) {
@@ -84,7 +83,7 @@ public class OrderService {
 
         order.setStatus(OrderStatus.CANCELLED);
         Order saved = orderRepository.save(order);
-        eventProducer.publishOrderEvent("order-cancelled", saved);
+        outboxService.saveEvent("order-cancelled", "ORDER_CANCELLED", saved);
         return orderMapper.toResponse(saved);
     }
     @Transactional
@@ -124,7 +123,7 @@ public class OrderService {
         }
         order.setTotalPrice(totalPrice);
         Order savedOrder = orderRepository.save(order);
-        eventProducer.publishOrderEvent("order-created", savedOrder);
+        outboxService.saveEvent("order-created", "ORDER_CREATED", savedOrder);
         return orderMapper.toResponse(savedOrder);
     }
 

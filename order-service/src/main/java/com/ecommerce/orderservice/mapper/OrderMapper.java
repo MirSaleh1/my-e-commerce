@@ -21,7 +21,7 @@ public interface OrderMapper {
     @Mapping(target = "userId", source = "userId")
     @Mapping(target = "customerEmail", source = "customerEmail")
     @Mapping(target = "shippingAddress", source = "request.shippingAddress")
-    @Mapping(target = "status", constant = "CONFIRMED")
+    @Mapping(target = "status", constant = "PENDING")
     @Mapping(target = "totalPrice", expression = "java(BigDecimal.ZERO)")
     @Mapping(target = "items", ignore = true)
     @Mapping(target = "createdAt", ignore = true)
