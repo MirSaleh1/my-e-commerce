@@ -12,6 +12,7 @@ import com.ecommerce.orderservice.mapper.OrdersFilterMapper;
 import com.ecommerce.orderservice.model.*;
 import com.ecommerce.orderservice.repository.OrderRepository;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -24,6 +25,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class OrderService {
 
     private final ProductClient productClient;
@@ -85,6 +87,27 @@ public class OrderService {
         eventProducer.publishOrderEvent("order-cancelled", saved);
         return orderMapper.toResponse(saved);
     }
+    @Transactional
+    public void confirmOrder(String orderNumber) {
+        Order order = findOrderOrLog(orderNumber);
+        if (order == null || order.getStatus() != OrderStatus.PENDING) return;
+
+        order.setStatus(OrderStatus.CONFIRMED);
+        orderRepository.save(order);
+        log.info("Order confirmed: {}", orderNumber);
+    }
+
+    @Transactional
+    public void handlePaymentFailed(String orderNumber) {
+        Order order = findOrderOrLog(orderNumber);
+        if (order == null || order.getStatus() == OrderStatus.CANCELLED) return;
+
+        order.getItems()
+                .forEach(item -> productClient.increaseStock(item.getProductId(), item.getQuantity()));
+        order.setStatus(OrderStatus.CANCELLED);
+        orderRepository.save(order);
+        log.info("Order cancelled due to payment failure: {}", orderNumber);
+    }
 
     private OrderResponse processOrderCreation(OrderRequest request, UUID userId, String email){
         Order order = orderMapper.toOrder(request, userId, email);
@@ -103,6 +126,14 @@ public class OrderService {
         Order savedOrder = orderRepository.save(order);
         eventProducer.publishOrderEvent("order-created", savedOrder);
         return orderMapper.toResponse(savedOrder);
+    }
+
+    private Order findOrderOrLog(String orderNumber) {
+        Order order = orderRepository.findOrderByOrderNumber(orderNumber).orElse(null);
+        if (order == null) {
+            log.error("Order not found, skipping event for orderNumber: {}", orderNumber);
+        }
+        return order;
     }
 
     private String acquireIdempotencyLock(UUID userId, String idempotencyKey) {
