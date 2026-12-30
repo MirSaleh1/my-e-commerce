@@ -1,6 +1,5 @@
 package com.ecommerce.orderservice.service;
 
-import com.ecommerce.orderservice.client.ProductClient;
 import com.ecommerce.orderservice.client.ProductClientResponse;
 import com.ecommerce.orderservice.entity.Order;
 import com.ecommerce.orderservice.entity.OrderItem;
@@ -27,7 +26,7 @@ import java.util.UUID;
 @Slf4j
 public class OrderService {
 
-    private final ProductClient productClient;
+    private final ProductClientService productClientService;
     private final OrderRepository orderRepository;
     private final OrderMapper orderMapper;
     private final OrdersFilterMapper ordersFilterMapper;
@@ -79,7 +78,7 @@ public class OrderService {
         }
 
         order.getItems()
-                .forEach(item -> productClient.increaseStock(item.getProductId(), item.getQuantity()));
+                .forEach(item -> productClientService.increaseStock(item.getProductId(), item.getQuantity()));
 
         order.setStatus(OrderStatus.CANCELLED);
         Order saved = orderRepository.save(order);
@@ -102,19 +101,18 @@ public class OrderService {
         if (order == null || order.getStatus() == OrderStatus.CANCELLED) return;
 
         order.getItems()
-                .forEach(item -> productClient.increaseStock(item.getProductId(), item.getQuantity()));
+                .forEach(item -> productClientService.increaseStock(item.getProductId(), item.getQuantity()));
         order.setStatus(OrderStatus.CANCELLED);
         orderRepository.save(order);
         log.info("Order cancelled due to payment failure: {}", orderNumber);
     }
-
     private OrderResponse processOrderCreation(OrderRequest request, UUID userId, String email){
         Order order = orderMapper.toOrder(request, userId, email);
 
         BigDecimal totalPrice = BigDecimal.ZERO;
 
         for (OrderItemRequest itemReq : request.items()) {
-            ProductClientResponse product = productClient
+            ProductClientResponse product = productClientService
                     .reduceStock(itemReq.productId(), itemReq.quantity());
             OrderItem orderItem = orderMapper.toOrderItem(itemReq, product);
             order.addItem(orderItem);
